@@ -1,14 +1,18 @@
 "use strict";
 /* Creami Passo (PWA): escolher a receita, separar os ingredientes, seguir o passo a passo e congelar. */
 
-const LS = { recipes: "creami:receitas", freezer: "creami:congelador", hint: "creami:dica-instalar" };
-const CAT = { classicos: "Clássicos", frutas: "Frutas", oleaginosas: "Oleaginosas", gourmet: "Gourmet" };
+const LS = { recipes: "creami:receitas", freezer: "creami:congelador", hint: "creami:dica-instalar", favs: "creami:favoritas" };
+const COLL = { fit: "Fit", tradicional: "Tradicional" };
+const CAT = {
+  classicos: "Clássicos", frutas: "Frutas", oleaginosas: "Oleaginosas", gourmet: "Gourmet",
+  cremosos: "Cremosos", gelatos: "Gelatos", sorbets: "Sorbets",
+};
 const PHASE = { base: "Pra bater hoje", mixin: "Pro Mix-in de amanhã", topping: "Pra finalizar amanhã" };
 const HOURS = [24, 30, 36, 48];
 
 const app = document.getElementById("app");
 const overlay = document.getElementById("overlay");
-const S = { recipes: null, build: null, newBuild: false, q: "", cat: null, prep: null, sheet: null, confirmExit: false, lockError: "" };
+const S = { recipes: null, build: null, newBuild: false, q: "", coll: null, cat: null, onlyFavs: false, prep: null, sheet: null, confirmExit: false, lockError: "" };
 
 /* ---------- Ícones ---------- */
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -19,6 +23,7 @@ const IC = {
   check: svg(`<path d="M5 12.5l4.5 4.5L19 7.5"/>`),
   play: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>`,
   snow: svg(`<path d="M12 2v20M4.9 7l14.2 10M4.9 17L19.1 7"/><path d="M9.5 4L12 6.5 14.5 4M9.5 20l2.5-2.5 2.5 2.5"/>`),
+  heart: svg(`<path d="M12 20s-7-4.4-9.2-8.6C1.2 8.3 3 4.8 6.4 4.8c2 0 3.3 1.1 4 2.4h3.2c.7-1.3 2-2.4 4-2.4 3.4 0 5.2 3.5 3.6 6.6C19 15.6 12 20 12 20z"/>`),
   bulb: svg(`<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.1V16h5v-.1c0-.8.4-1.6 1.1-2.1A6 6 0 0 0 12 3z"/>`),
 };
 
@@ -32,6 +37,12 @@ function read(key, fallback) { try { const v = localStorage.getItem(key); return
 function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
 function remove(key) { try { localStorage.removeItem(key); } catch {} }
 const freezer = { all: () => read(LS.freezer, []), save: items => write(LS.freezer, items) };
+const favs = {
+  has: id => read(LS.favs, []).includes(id),
+  toggle: id => { const list = read(LS.favs, []); write(LS.favs, list.includes(id) ? list.filter(x => x !== id) : [...list, id]); },
+};
+const kcalFmt = new Intl.NumberFormat("pt-BR");
+const kcalText = r => `${r.nutritionEstimated ? "~" : ""}${kcalFmt.format(r.nutrition[0].kcal)} kcal`;
 function readyText(readyAt) {
   const ms = readyAt - Date.now();
   if (ms <= 0) return "Pronto pra bater";
@@ -120,15 +131,17 @@ function renderLock() {
 /* ---------- Início ---------- */
 function filtered() {
   const q = norm(S.q);
-  return S.recipes.filter(r => (!S.cat || r.category === S.cat) && (!q || norm(r.name).includes(q) || r.ingredients.some(i => norm(i.name).includes(q))));
+  return S.recipes.filter(r =>
+    (!S.coll || r.collection === S.coll) && (!S.cat || r.category === S.cat) && (!S.onlyFavs || favs.has(r.id)) &&
+    (!q || norm(r.name).includes(q) || r.ingredients.some(i => norm(i.name).includes(q))));
 }
 function rowsHTML() {
   const list = filtered();
-  if (!list.length) return `<p class="empty">Nenhuma receita com esse filtro.</p>`;
+  if (!list.length) return `<p class="empty">${S.onlyFavs ? "Nenhuma favorita aqui ainda. Toque no coração de uma receita pra guardar." : "Nenhuma receita com esse filtro."}</p>`;
   return list.map(r => { const n = r.nutrition[0]; return `<a class="row card" href="#/receita/${r.id}">
     <span class="pint" style="background:${r.color}"></span>
-    <span class="info"><span class="name">${esc(r.name)}</span><span class="meta" style="display:block">${CAT[r.category]} · ${n.kcal} kcal · ${num(n.protein)} g proteína</span></span>
-    <span class="chev">${IC.chev}</span></a>`; }).join("");
+    <span class="info"><span class="name">${esc(r.name)}</span><span class="meta" style="display:block">${COLL[r.collection]} · ${CAT[r.category]} · ${kcalText(r)}${r.collection === "fit" ? ` · ${num(n.protein)} g proteína` : ""}</span></span>
+    ${favs.has(r.id) ? `<span class="fav-dot" aria-label="Favorita">${IC.heart}</span>` : ""}<span class="chev">${IC.chev}</span></a>`; }).join("");
 }
 function freezerHTML() {
   const items = freezer.all();
@@ -148,13 +161,24 @@ function renderHome() {
     ${S.newBuild ? `<div class="note"><span class="grow">Tem receitas atualizadas.</span><button data-act="relock">Baixar</button></div>` : ""}
     <label class="search">${IC.search}<input id="q" type="search" placeholder="Buscar sabor ou ingrediente" value="${esc(S.q)}" aria-label="Buscar receita" enterkeyhint="search"></label>
     <div id="freezer">${freezerHTML()}</div>
-    <div class="hscroll" role="group" aria-label="Categoria">
+    <div class="seg seg3" role="group" aria-label="Coleção">
+      <button data-act="coll" data-c="" aria-pressed="${!S.coll}">Todas</button>
+      ${Object.entries(COLL).map(([k, l]) => `<button data-act="coll" data-c="${k}" aria-pressed="${S.coll === k}">${l}</button>`).join("")}
+    </div>
+    <div class="hscroll" role="group" aria-label="Filtros">
+      <button class="chip chip-fav" data-act="favs" aria-pressed="${S.onlyFavs}">${IC.heart}Favoritas</button>
       <button class="chip" data-act="cat" data-c="" aria-pressed="${!S.cat}">Todas</button>
-      ${Object.entries(CAT).map(([k, l]) => `<button class="chip" data-act="cat" data-c="${k}" aria-pressed="${S.cat === k}">${l}</button>`).join("")}
+      ${categoriesFor(S.coll).map(k => `<button class="chip" data-act="cat" data-c="${k}" aria-pressed="${S.cat === k}">${CAT[k]}</button>`).join("")}
     </div>
     <div class="list" id="list">${rowsHTML()}</div>
     <button class="linkbtn" data-act="lock">Bloquear este aparelho</button>
   </div>`;
+}
+
+function categoriesFor(coll) {
+  const seen = [];
+  for (const r of S.recipes) if ((!coll || r.collection === coll) && !seen.includes(r.category)) seen.push(r.category);
+  return seen;
 }
 
 /* ---------- Detalhe ---------- */
@@ -169,18 +193,21 @@ function ingredientsHTML(recipe) {
 function renderDetail(recipe) {
   const multi = recipe.nutrition.length > 1;
   app.innerHTML = `<div class="page with-bar">
-    <nav class="navbar"><a class="navbtn" href="#/">${IC.back}Creami Passo</a><span></span><span></span></nav>
+    <nav class="navbar"><a class="navbtn" href="#/">${IC.back}Creami Passo</a><span></span>
+      <button class="favbtn" data-act="fav" data-id="${recipe.id}" aria-pressed="${favs.has(recipe.id)}" aria-label="${favs.has(recipe.id) ? "Tirar das favoritas" : "Guardar nas favoritas"}">${IC.heart}</button></nav>
     <div class="hero"><span class="pint lg" style="background:${recipe.color}"></span>
-      <div><h1 class="title">${esc(recipe.name)}</h1><p class="muted small" style="margin:4px 0 0">${CAT[recipe.category]} · 1 pote · pág. ${recipe.page} do e-book</p></div></div>
+      <div><h1 class="title">${esc(recipe.name)}</h1>
+        <p class="muted small" style="margin:4px 0 8px">${COLL[recipe.collection]} · ${CAT[recipe.category]} · 1 pote${recipe.page ? ` · pág. ${recipe.page} do e-book` : ""}</p>
+        <span class="program">Programa ${esc(recipe.program)}</span></div></div>
     <div class="card" style="display:grid;gap:4px;padding:${multi ? "10px 0" : "0"}">${recipe.nutrition.map(n => `
       ${multi ? `<div class="variant">${esc(n.label)}</div>` : ""}
       <div class="macros">
-        <div class="macro"><b>${n.kcal}</b><span>kcal</span></div>
+        <div class="macro"><b>${kcalFmt.format(n.kcal)}</b><span>kcal</span></div>
         <div class="macro"><b>${num(n.protein)}</b><span>prot. (g)</span></div>
         <div class="macro"><b>${num(n.carbs)}</b><span>carb. (g)</span></div>
         <div class="macro"><b>${num(n.fat)}</b><span>gord. (g)</span></div>
         <div class="macro"><b>${num(n.fiber)}</b><span>fibras (g)</span></div>
-      </div>`).join("")}</div>
+      </div>`).join("")}${recipe.nutritionEstimated ? `<p class="estimate">Estimativa por pote, calculada com tabelas de alimentos.</p>` : ""}</div>
     ${ingredientsHTML(recipe)}
     ${recipe.tip ? `<div class="tip">${IC.bulb}<span>${esc(recipe.tip)}</span></div>` : ""}
   </div>
@@ -286,7 +313,10 @@ document.addEventListener("click", ev => {
   const recipe = byId(route().id);
   const p = S.prep;
   switch (act) {
+    case "coll": S.coll = el.dataset.c || null; if (S.cat && !categoriesFor(S.coll).includes(S.cat)) S.cat = null; render(); break;
     case "cat": S.cat = el.dataset.c || null; render(); break;
+    case "favs": S.onlyFavs = !S.onlyFavs; render(); break;
+    case "fav": favs.toggle(el.dataset.id); render(); toast(favs.has(el.dataset.id) ? "Guardada nas favoritas" : "Tirada das favoritas"); break;
     case "hide-hint": write(LS.hint, true); render(); break;
     case "lock": case "relock": remove(LS.recipes); S.recipes = null; S.lockError = ""; location.hash = "#/"; render(); break;
     case "open-item": S.sheet = el.dataset.id; renderOverlay(); break;
