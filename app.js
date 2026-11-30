@@ -5,7 +5,7 @@ const LS = { recipes: "creami:receitas", freezer: "creami:congelador", hint: "cr
 const COLL = { fit: "Fit", tradicional: "Tradicional" };
 const CAT = {
   classicos: "Clássicos", frutas: "Frutas", oleaginosas: "Oleaginosas", gourmet: "Gourmet",
-  cremosos: "Cremosos", gelatos: "Gelatos", sorbets: "Sorbets",
+  cremosos: "Cremosos", gelatos: "Gelatos", sorbets: "Sorbets", bowls: "Smoothie bowls", frozen: "Frozen yogurt", milkshakes: "Milkshakes",
 };
 const PHASE = { base: "Pra bater hoje", mixin: "Pro Mix-in de amanhã", topping: "Pra finalizar amanhã" };
 const HOURS = [24, 30, 36, 48];
@@ -243,7 +243,7 @@ function renderPrep(recipe) {
       <p class="steptext">${esc(step.text)}</p>
       ${step.items.length ? `<div class="items card">${step.items.map(t => `<div>${esc(t)}</div>`).join("")}</div>` : ""}`;
     bar = `<button class="btn secondary icon" data-act="back" aria-label="Voltar">${IC.back}</button>
-      <button class="btn" data-act="next">${last ? `${IC.snow}Concluir e congelar` : "Próximo"}</button>`;
+      <button class="btn" data-act="next">${last ? (recipe.flow === "agora" ? `${IC.check}Concluir` : `${IC.snow}Concluir e congelar`) : "Próximo"}</button>`;
   } else {
     const readyAt = Date.now() + p.hours * 3.6e6;
     body = `<div style="display:grid;gap:6px"><p class="eyebrow acc">Último passo</p><h1 class="title">Pro congelador</h1><p class="muted" style="margin:0">No mínimo 24 h. Quanto mais tempo, mais por igual ele congela.</p></div>
@@ -326,6 +326,7 @@ document.addEventListener("click", ev => {
     case "next":
       if (p.stage === "checklist") { p.stage = "step"; p.step = 0; }
       else if (p.step < recipe.prepSteps.length - 1) p.step++;
+      else if (recipe.flow === "agora") { S.prep = null; location.hash = "#/"; toast(`Bom proveito! ${recipe.name} pronto.`); break; }
       else p.stage = "freeze";
       render(); window.scrollTo(0, 0); break;
     case "back":
