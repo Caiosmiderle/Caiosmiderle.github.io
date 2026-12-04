@@ -1,5 +1,5 @@
 // Guarda o app e as receitas criptografadas pra funcionar sem internet.
-const CACHE = "creami-passo-mx9fhjnq";
+const CACHE = "creami-passo-mx9fkk96";
 const ASSETS = [
   "./",
   "index.html",
